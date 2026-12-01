@@ -12,27 +12,41 @@ import { StudentPicker } from "../components/common/StudentPicker";
 import { PredictionResult } from "../components/common/Results";
 import { isNotFound } from "../api/client";
 import { validId } from "../utils/format";
+import { ClassifierSelect } from "../components/models/ClassifierSelect";
+import { classifierIds, modelLabel, type ClassifierId } from "../utils/models";
 export function PredictionsPage() {
   const [params, setParams] = useSearchParams();
   const raw = params.get("student_id") || "";
   const id = validId(raw) ? Number(raw) : 0;
+  const model = classifierIds.find((name) => name === params.get("model")) ?? "random_forest";
   return (
     <>
       <PageHeading
         eyebrow="ANÁLISIS SUPERVISADO"
         title="Predicciones de abandono"
-        description="Consulta el último resultado guardado o solicita un nuevo cálculo a Random Forest."
+        description="Elige un clasificador para consultar su última predicción o calcular una nueva."
       />
       <Card>
         <h2>Seleccionar estudiante</h2>
         <StudentPicker
           key={raw}
           initialValue={raw}
-          onSelect={(value) => setParams({ student_id: String(value) })}
+          onSelect={(value) => setParams((current) => {
+            const updated = new URLSearchParams(current);
+            updated.set("student_id", String(value));
+            return updated;
+          })}
         />
+        <div className="prediction-classifier-field">
+          <ClassifierSelect value={model} onChange={(selected) => setParams((current) => {
+            const updated = new URLSearchParams(current);
+            updated.set("model", selected);
+            return updated;
+          })} />
+        </div>
       </Card>
       {id ? (
-        <PredictionWorkspace key={id} id={id} />
+        <PredictionWorkspace key={`${id}:${model}`} id={id} model={model} />
       ) : (
         <Card>
           <Empty>
@@ -44,9 +58,9 @@ export function PredictionsPage() {
     </>
   );
 }
-function PredictionWorkspace({ id }: { id: number }) {
-  const query = usePrediction(id);
-  const { prediction } = useInference();
+function PredictionWorkspace({ id, model }: { id: number; model: ClassifierId }) {
+  const query = usePrediction(id, model);
+  const { prediction } = useInference(model === "random_forest" ? undefined : model);
   return (
     <>
       <Card>
@@ -54,7 +68,7 @@ function PredictionWorkspace({ id }: { id: number }) {
           <div>
             <h2>Estudiante #{id}</h2>
             <p className="small muted">
-              Cada cálculo nuevo se almacena en el backend.
+              {modelLabel(model)} · cada cálculo queda guardado.
             </p>
           </div>
           <button

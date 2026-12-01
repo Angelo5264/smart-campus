@@ -1,3 +1,5 @@
+import type { ClassifierId } from "../utils/models";
+
 export type Target = "Dropout" | "Graduate" | "Enrolled";
 export type Risk = "LOW" | "MEDIUM" | "HIGH";
 export interface StudentList {
@@ -44,6 +46,8 @@ export interface Result {
 }
 export interface Prediction extends Result {
   dropout_probability: number;
+  predicted_class?: 0 | 1;
+  predicted_label?: "Graduate" | "Dropout";
   risk_level: Risk;
   probability_scope: string;
   thresholds: { low: number; high: number; status: string };
@@ -76,6 +80,10 @@ export interface ForestMetrics {
   test_rows: number;
   excluded_enrolled: number;
   evaluation: string;
+  roc_curve?: { fpr: number; tpr: number }[];
+  training_seconds?: number;
+  inference_seconds?: number;
+  inference_ms_per_row?: number;
 }
 export interface KMeansMetrics {
   selected_k: number;
@@ -83,6 +91,30 @@ export interface KMeansMetrics {
   profiles: Profile[];
   rows: number;
   interpretation: string;
+}
+export interface FeatureValue {
+  feature: string;
+  category?: number;
+  value: number;
+}
+export type TreeNode = { samples: number } & (
+  | { predicted_class: 0 | 1 }
+  | { truncated: true }
+  | { feature: string; category?: number; threshold: number; left: TreeNode; right: TreeNode }
+);
+export interface Interpretation {
+  kind: "coefficient" | "importance";
+  variables: FeatureValue[];
+  depth?: number;
+  node_count?: number;
+  tree?: TreeNode;
+}
+export interface BenchmarkSplit {
+  id: string;
+  train_rows: number;
+  test_rows: number;
+  seed: number;
+  excluded_enrolled: number;
 }
 export interface Model<T> {
   model: string;
@@ -94,8 +126,21 @@ export interface Model<T> {
   metrics: T;
   seed: number;
   sklearn_version: string;
+  interpretability?: Interpretation;
 }
-export interface Models {
+export type ClassifierModels = Partial<Record<ClassifierId, Model<ForestMetrics> | null>>;
+export interface ModelComparison {
+  models: ClassifierModels;
+  comparable: boolean;
+  split: BenchmarkSplit | null;
+  positive_class: "Dropout";
+}
+export interface PredictionComparison {
+  student_id: number;
+  predictions: Prediction[];
+}
+export type ModelAvailability = ClassifierModels & { kmeans?: Model<KMeansMetrics> | null };
+export interface Models extends ClassifierModels {
   random_forest: Model<ForestMetrics>;
   kmeans: Model<KMeansMetrics>;
 }

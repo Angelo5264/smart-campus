@@ -130,3 +130,10 @@ Componentes en `src/components/students/`: StudentProfileHeader, AcademicSummary
 La ausencia de datos se tolera únicamente para presentación de un registro: el backend mantiene sus validaciones de las 36 entradas y el frontend sigue enviando solo student_id. No se añadieron endpoints, ni recuperación ficticia de clusters anteriores. No se reentrenaron modelos ni se alteraron registros UCI.
 
 `tests/profile.spec.ts` amplía la suite de navegador con persistencia al recargar, navegación por teclado en desplegables y manejo de 404/503. `node tests/profile-visual.mjs` captura escritorio/móvil del registro UCI 2 y genera una predicción real. Las capturas se guardan en `/tmp/smartcampus-profile-*.png`.
+
+
+## Clasificadores y comparación
+
+En **Modelos de ML** se muestran cuatro clasificadores, con K-Means en su propia sección. La comparación usa las métricas, curvas ROC y matrices de `GET /models/comparison`. El Random Forest de esa evaluación es una referencia entrenada con la misma partición que los tres modelos nuevos. Los artefactos activos y su disponibilidad se consultan con `GET /models/metrics?availability=partial`.
+
+En la ficha de estudiante, **Modelo de clasificación** selecciona la última predicción consultada y el algoritmo del próximo cálculo. **Comparar modelos** persiste cuatro evaluaciones y muestra clase, probabilidad, nivel de riesgo y versión. El semáforo muestra el riesgo devuelto por Flask, con Random Forest como selección inicial. La prueba `tests/models.spec.ts` usa una API real para verificar la tabla y los gráficos, el selector y la persistencia individual y conjunta. Para ejecutarla, prepare los artefactos de acuerdo con el [README principal](../README.md) y use una base de pruebas.

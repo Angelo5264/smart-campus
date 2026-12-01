@@ -1,5 +1,6 @@
 import type { Assignment, Prediction } from "../../types";
 import { Card, Experimental } from "./UI";
+import { modelLabel } from "../../utils/models";
 import { dateTime, percent } from "../../utils/format";
 export function PredictionResult({ data }: { data: Prediction }) {
   return (
@@ -9,7 +10,7 @@ export function PredictionResult({ data }: { data: Prediction }) {
         <Experimental />
       </div>
       <p className="muted">
-        Estudiante #{data.student_id} · No representa un historial completo
+        Estudiante #{data.student_id}
       </p>
       <div className="prediction-value">
         <strong>{percent(data.dropout_probability)}</strong>
@@ -22,8 +23,14 @@ export function PredictionResult({ data }: { data: Prediction }) {
       <dl className="metadata">
         <div>
           <dt>Modelo</dt>
-          <dd>{data.model}</dd>
+          <dd>{modelLabel(data.model)}</dd>
         </div>
+        {data.predicted_label && (
+          <div>
+            <dt>Clase predicha</dt>
+            <dd>{data.predicted_label}</dd>
+          </div>
+        )}
         <div>
           <dt>Versión</dt>
           <dd className="mono">{data.model_version}</dd>

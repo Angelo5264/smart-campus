@@ -1,192 +1,120 @@
-import { useModels } from "../hooks/queries";
-import {
-  Card,
-  ErrorState,
-  Experimental,
-  Loading,
-  PageHeading,
-} from "../components/common/UI";
+import { useModelAvailability, useModelComparison } from "../hooks/queries";
+import { Card, Empty, ErrorState, Experimental, Loading, PageHeading } from "../components/common/UI";
 import { MetricBars } from "../components/charts/Charts";
-import { count, dateTime, decimal } from "../utils/format";
+import { ModelComparison } from "../components/models/ModelComparison";
+import { ModelInterpretation } from "../components/models/ModelInterpretation";
+import { count, dateTime } from "../utils/format";
+import { classifierIds, classifiers } from "../utils/models";
+import { featureLabel } from "../utils/features";
+import type { Model } from "../types";
+
+function ArtifactDetails({ model }: { model: Model<unknown> }) {
+  return (
+    <>
+      <dl className="metadata">
+        <div><dt>Versión</dt><dd className="mono">{model.model_version}</dd></div>
+        <div><dt>Entrenado · hora local</dt><dd>{dateTime(model.created_at)}</dd></div>
+        <div><dt>Origen / modo</dt><dd>{model.dataset} / {model.prediction_mode}</dd></div>
+        <div><dt>Semilla / scikit-learn</dt><dd>{model.seed} / {model.sklearn_version}</dd></div>
+      </dl>
+      <details>
+        <summary>Variables seleccionadas ({model.features.length})</summary>
+        <ul className="feature-names">
+          {model.features.map((name) => <li key={name}>{featureLabel(name)} · {name}</li>)}
+        </ul>
+      </details>
+    </>
+  );
+}
+
 export function ModelsPage() {
-  const query = useModels();
+  const availability = useModelAvailability();
+  const comparison = useModelComparison();
+  const clustering = availability.data?.kmeans;
+  const forestReference = !availability.data?.random_forest?.interpretability
+    && comparison.data?.models.random_forest;
+  const interpretations = {
+    ...availability.data,
+    ...(forestReference && { random_forest: forestReference }),
+  };
   return (
     <>
       <PageHeading
         eyebrow="TRANSPARENCIA DEL MODELO"
         title="Modelos de Machine Learning"
-        description="Métricas reales, procedencia y alcance de los artefactos de entrenamiento."
+        description="Métricas, procedencia y alcance de los artefactos de entrenamiento."
         action={<Experimental />}
       />
-      {query.isPending ? (
-        <Loading />
-      ) : query.isError ? (
-        <ErrorState error={query.error} retry={() => void query.refetch()} />
+      {availability.isPending ? <Loading /> : availability.isError ? (
+        <ErrorState error={availability.error} retry={() => void availability.refetch()} />
       ) : (
         <>
+          <h2>Modelos de clasificación</h2>
           <div className="two-columns">
-            <Card>
-              <div className="section-title">
-                <h2>Random Forest</h2>
-                <span className="subtle-tag">Clasificación binaria</span>
-              </div>
-              <p className="small muted">
-                Dropout = 1 · Graduate = 0 · Enrolled excluido
-              </p>
-              <MetricBars metrics={query.data.random_forest.metrics} />
-              <dl className="metadata">
-                <div>
-                  <dt>Entrenamiento / prueba</dt>
-                  <dd>
-                    {count(query.data.random_forest.metrics.train_rows)} /{" "}
-                    {count(query.data.random_forest.metrics.test_rows)}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Enrolled excluidos</dt>
-                  <dd>
-                    {count(query.data.random_forest.metrics.excluded_enrolled)}
-                  </dd>
-                </div>
-              </dl>
-              {query.data.random_forest.metrics.confusion_matrix && (
-                <>
-                  <h3>Matriz de confusión</h3>
-                  <p className="small muted">
-                    Filas: etiqueta observada · Columnas: predicción
-                  </p>
-                  <div className="table-scroll">
-                    <table className="matrix">
-                      <thead>
-                        <tr>
-                          <th>Real / Predicho</th>
-                          {(
-                            query.data.random_forest.metrics
-                              .confusion_matrix_labels || ["Clase 0", "Clase 1"]
-                          ).map((label) => (
-                            <th key={label}>{label}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {query.data.random_forest.metrics.confusion_matrix.map(
-                          (row, i) => (
-                            <tr key={i}>
-                              <th>
-                                {query.data.random_forest.metrics
-                                  .confusion_matrix_labels?.[i] || `Clase ${i}`}
-                              </th>
-                              {row.map((value, j) => (
-                                <td
-                                  className={i === j ? "diagonal" : ""}
-                                  key={j}
-                                >
-                                  {count(value)}
-                                </td>
-                              ))}
-                            </tr>
-                          ),
-                        )}
-                      </tbody>
-                    </table>
+            {classifierIds.map((id) => {
+              const model = availability.data[id];
+              return (
+                <Card key={id}>
+                  <div className="section-title">
+                    <h3>{classifiers[id].label}</h3>
+                    <span className="subtle-tag">{model ? "Disponible" : "No disponible"}</span>
                   </div>
-                </>
-              )}
-            </Card>
-            <Card>
-              <div className="section-title">
-                <h2>K-Means</h2>
-                <span className="subtle-tag">Clustering exploratorio</span>
-              </div>
-              <div className="kmeans-stats">
-                <div>
-                  <span>Clusters seleccionados</span>
-                  <strong>{query.data.kmeans.metrics.selected_k}</strong>
+                  <p className="small muted">{classifiers[id].description}</p>
+                  {model && (
+                    <>
+                      <MetricBars metrics={model.metrics} />
+                      <p className="small muted">
+                        {count(model.metrics.train_rows)} registros de entrenamiento y {count(model.metrics.test_rows)} de prueba.
+                      </p>
+                      <ArtifactDetails model={model} />
+                    </>
+                  )}
+                </Card>
+              );
+            })}
+          </div>
+          <h2>Modelos de agrupación</h2>
+          <Card>
+            <div className="section-title">
+              <h3>K-Means</h3>
+              <span className="subtle-tag">{clustering ? "Disponible" : "No disponible"}</span>
+            </div>
+            {clustering ? (
+              <>
+                <div className="kmeans-stats">
+                  <div><span>Clusters seleccionados</span><strong>{clustering.metrics.selected_k}</strong></div>
+                  <div>
+                    <span>Silueta del K seleccionado</span>
+                    <strong>{clustering.metrics.silhouette_by_k[clustering.metrics.selected_k]?.toFixed(4) ?? "No disponible"}</strong>
+                  </div>
                 </div>
-                <div>
-                  <span>Silueta del K seleccionado</span>
-                  <strong>
-                    {query.data.kmeans.metrics.silhouette_by_k[
-                      String(query.data.kmeans.metrics.selected_k)
-                    ]?.toFixed(4) ?? "No disponible"}
-                  </strong>
-                </div>
-              </div>
-              <h3>Evaluación de valores de K</h3>
-              <table>
-                <thead>
-                  <tr>
-                    <th>K</th>
-                    <th>Coeficiente de silueta</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {Object.entries(
-                    query.data.kmeans.metrics.silhouette_by_k,
-                  ).map(([k, value]) => (
+                <h3>Evaluación de valores de K</h3>
+                <table>
+                  <thead><tr><th scope="col">K</th><th scope="col">Coeficiente de silueta</th></tr></thead>
+                  <tbody>{Object.entries(clustering.metrics.silhouette_by_k).map(([k, value]) => (
                     <tr key={k}>
-                      <td>
-                        {k}
-                        {Number(k) === query.data.kmeans.metrics.selected_k && (
-                          <span className="subtle-tag ml-2">Seleccionado</span>
-                        )}
-                      </td>
+                      <th scope="row">{k}</th>
                       <td>{value.toFixed(4)}</td>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-              <div className="mt-5">
-                <h3>Tamaño de los perfiles</h3>
-                {query.data.kmeans.metrics.profiles.map((p) => (
+                  ))}</tbody>
+                </table>
+                <h3 className="mt-5">Tamaño de los perfiles</h3>
+                {clustering.metrics.profiles.map((p) => (
                   <p className="profile-size" key={p.cluster}>
-                    Cluster {p.cluster}
-                    <strong>{count(p.count)} registros</strong>
+                    Cluster {p.cluster}<strong>{count(p.count)} registros</strong>
                   </p>
                 ))}
-              </div>
-            </Card>
-          </div>
-          <div className="two-columns">
-            {[query.data.random_forest, query.data.kmeans].map((model) => (
-              <Card key={model.model}>
-                <h2>Artefacto · {model.model}</h2>
-                <dl className="metadata">
-                  <div>
-                    <dt>Versión</dt>
-                    <dd className="mono">{model.model_version}</dd>
-                  </div>
-                  <div>
-                    <dt>Entrenado · hora local</dt>
-                    <dd>{dateTime(model.created_at)}</dd>
-                  </div>
-                  <div>
-                    <dt>Origen / modo</dt>
-                    <dd>
-                      {model.dataset} / {model.prediction_mode}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Semilla / scikit-learn</dt>
-                    <dd>
-                      {decimal(model.seed)} / {model.sklearn_version}
-                    </dd>
-                  </div>
-                </dl>
-                <details>
-                  <summary>
-                    Variables seleccionadas ({model.features.length})
-                  </summary>
-                  <ul className="feature-names">
-                    {model.features.map((name) => (
-                      <li key={name}>{name}</li>
-                    ))}
-                  </ul>
-                </details>
-              </Card>
-            ))}
-          </div>
+                <ArtifactDetails model={clustering} />
+              </>
+            ) : <Empty>Artefacto de agrupación no disponible.</Empty>}
+          </Card>
         </>
+      )}
+      {comparison.isPending ? <Loading label="Cargando evaluación comparativa…" /> : comparison.isError ? (
+        <ErrorState error={comparison.error} retry={() => void comparison.refetch()} />
+      ) : <ModelComparison data={comparison.data} fallback={availability.data?.random_forest?.metrics} />}
+      {(availability.data || comparison.data) && (
+        <ModelInterpretation models={interpretations} forestReference={Boolean(forestReference)} />
       )}
     </>
   );

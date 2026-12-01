@@ -1,5 +1,6 @@
 import type { Prediction, Risk } from "../../types";
 import { dateTime, percent } from "../../utils/format";
+import { modelLabel } from "../../utils/models";
 const riskNames: Record<Risk, string> = {
   LOW: "Bajo",
   MEDIUM: "Medio",
@@ -43,12 +44,11 @@ export function RiskIndicator({ prediction }: { prediction: Prediction }) {
       <dl className="metadata">
         <div>
           <dt>Modelo</dt>
-          <dd>
-            {prediction.model === "random_forest"
-              ? "Random Forest"
-              : prediction.model}
-          </dd>
+          <dd>{modelLabel(prediction.model)}</dd>
         </div>
+        {prediction.predicted_label && (
+          <div><dt>Clase predicha</dt><dd>{prediction.predicted_label}</dd></div>
+        )}
         <div>
           <dt>Versión</dt>
           <dd className="mono">{prediction.model_version}</dd>

@@ -16,7 +16,7 @@ export function StudentProfileHeader({ student }: { student: Student }) {
           <div className="eyebrow">FICHA ACADÉMICA</div>
           <h1 id="student-title">Estudiante #{student.id}</h1>
           <p className="muted small">
-            Fuente: {student.source} · Identificador interno: {student.id}
+            Fuente: {student.source}
           </p>
         </div>
         <Experimental />
@@ -35,6 +35,7 @@ export function StudentProfileHeader({ student }: { student: Student }) {
       </div>
       <nav className="profile-nav" aria-label="Secciones de la ficha">
         <a href="#academic-summary">Resumen académico</a>
+        <a href="#academic-indicators">Indicadores académicos</a>
         <a href="#risk-evaluation">Evaluación predictiva</a>
         <a href="#student-attributes">Información complementaria</a>
       </nav>

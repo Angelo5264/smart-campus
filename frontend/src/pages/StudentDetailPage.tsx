@@ -6,6 +6,7 @@ import { ClusterResult } from "../components/common/Results";
 import { validId } from "../utils/format";
 import { semesters } from "../utils/academic";
 import { StudentProfileHeader } from "../components/students/StudentProfileHeader";
+import { AcademicIndicators } from "../components/students/AcademicIndicators";
 import { AcademicSummary } from "../components/students/AcademicSummary";
 import { SemesterPerformance } from "../components/students/SemesterPerformance";
 import { AcademicProgressChart } from "../components/students/AcademicProgressChart";
@@ -48,6 +49,7 @@ function StudentDetail({ id }: { id: number }) {
           <div className="profile-columns">
             <div className="academic-column">
               <AcademicSummary features={student.data.features} />
+              <AcademicIndicators features={student.data.features} />
               <AcademicProgressChart features={student.data.features} />
               <section aria-labelledby="curricular-title">
                 <div className="section-title">

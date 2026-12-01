@@ -115,6 +115,62 @@ describe("flujos de la interfaz", () => {
     expect(client.get).not.toHaveBeenCalledWith("/students/1");
     expect(client.post).not.toHaveBeenCalled();
   });
+  it("muestra proporciones y disponibilidad global a partir de los endpoints", async () => {
+    const existingGet = vi.mocked(client.get).getMockImplementation();
+    if (!existingGet) throw new Error("La prueba requiere el cliente HTTP simulado");
+    vi.mocked(client.get).mockImplementation(async (url, config) => {
+      const params = config?.params as { per_page?: number } | undefined;
+      if (url === "/students" && params?.per_page === 1) {
+        return response({
+          ...students,
+          academic_summary: { complete: 4200, partial: 220, none: 4, total: 4424 },
+          summary_scope: "all_students",
+        });
+      }
+      return existingGet(url, config);
+    });
+    mount("/dashboard");
+    expect(await screen.findByText("32.1% de la cohorte")).toBeVisible();
+    expect(await screen.findByText("De 1 a 7 campos")).toBeVisible();
+    expect(screen.getByText("Información parcial").closest("li")).toHaveTextContent("220 · 5%");
+    expect(screen.getByText("Predicciones guardadas")).toBeVisible();
+    expect(screen.getByText("Asignaciones a perfiles")).toBeVisible();
+  });
+  it("abre Predicciones con el clasificador elegido en el dashboard y lo usa al calcular", async () => {
+    const classifier = "decision_tree";
+    const selectedPrediction = {
+      ...prediction,
+      model: classifier,
+      predicted_class: 1,
+      predicted_label: "Dropout",
+    };
+    const existingGet = vi.mocked(client.get).getMockImplementation();
+    if (!existingGet) throw new Error("La prueba requiere el cliente HTTP simulado");
+    vi.mocked(client.get).mockImplementation(async (url, config) => {
+      if (url === "/models/metrics") {
+        return response({ ...models, [classifier]: { ...models.random_forest, model: classifier } });
+      }
+      if (url === "/predictions/1") return response(selectedPrediction);
+      return existingGet(url, config);
+    });
+    vi.mocked(client.post).mockResolvedValue(response(selectedPrediction));
+
+    const user = userEvent.setup();
+    mount("/dashboard");
+    await user.click(await screen.findByRole("button", { name: "Árbol de decisión" }));
+    await user.click(await screen.findByRole("link", { name: "Predecir con Árbol de decisión" }));
+    const picker = screen.getByRole("combobox", { name: "Modelo de clasificación" });
+    expect(picker).toHaveValue(classifier);
+    await user.type(screen.getByLabelText("ID de estudiante"), "1");
+    await user.click(screen.getByRole("button", { name: "Consultar estudiante" }));
+    await screen.findByRole("heading", { name: "Última predicción almacenada" });
+    expect(client.get).toHaveBeenCalledWith("/predictions/1", { params: { model: classifier } });
+    await user.click(screen.getByRole("button", { name: "Calcular predicción" }));
+    await waitFor(() => {
+      expect(client.post).toHaveBeenCalledWith("/predictions", { student_id: 1, model: classifier });
+    });
+    expect(await screen.findByText("Dropout", { exact: true })).toBeVisible();
+  });
   it("calcula predicción y cluster exclusivamente por student_id", async () => {
     const user = userEvent.setup();
     mount("/students/1");

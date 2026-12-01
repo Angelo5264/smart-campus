@@ -7,10 +7,11 @@ import { AxiosError, type AxiosResponse } from "axios";
 import { StudentDetailPage } from "../../pages/StudentDetailPage";
 import { client } from "../../api/client";
 import * as validate from "../../api/validate";
+import { AcademicIndicators } from "./AcademicIndicators";
 import { AcademicSummary } from "./AcademicSummary";
 import { RiskIndicator } from "./RiskIndicator";
 import { StudentAttributes } from "./StudentAttributes";
-import { formatGrade, semesterKey, semesters } from "../../utils/academic";
+import { academicIndicators, formatGrade, semesterKey, semesters } from "../../utils/academic";
 import student from "../../../tests/fixtures/student.json";
 import student2 from "../../../tests/fixtures/student2.json";
 import prediction from "../../../tests/fixtures/prediction.json";
@@ -87,6 +88,41 @@ describe("notas y atributos académicos", () => {
         features: { ...student.features, "Admission grade": "127" },
       }),
     ).toThrow();
+  });
+  it("muestra fórmulas y usa totales de ambos semestres para calcular las tasas", () => {
+    const features = {
+      ...student2.features,
+      [semesterKey("1st", "enrolled")]: 2,
+      [semesterKey("2nd", "enrolled")]: 8,
+      [semesterKey("1st", "approved")]: 2,
+      [semesterKey("2nd", "approved")]: 4,
+      [semesterKey("2nd", "without evaluations")]: 2,
+      [semesterKey("1st", "evaluations")]: 7,
+      [semesterKey("2nd", "evaluations")]: 8,
+    };
+    const data = academicIndicators(features);
+    expect(data.approval?.ratio).toBe(0.6);
+    expect(data.withoutEvaluation?.ratio).toBe(0.2);
+    expect(data.evaluations?.ratio).toBe(1.5);
+    expect(data.gradeChange?.difference).toBeCloseTo(-0.3333);
+    render(<AcademicIndicators features={features} />);
+    expect(screen.getByText("6 aprobadas de 10 matriculadas")).toBeVisible();
+    expect(screen.getByText("2 sin evaluación de 10 matriculadas")).toBeVisible();
+    expect(screen.getByText("15 evaluaciones en 10 unidades matriculadas")).toBeVisible();
+  });
+  it("marca cocientes con denominador cero y conserva ceros académicos conocidos", () => {
+    const noEnrollment = academicIndicators({
+      ...student.features,
+      [semesterKey("1st", "enrolled")]: 0,
+      [semesterKey("2nd", "enrolled")]: 0,
+    });
+    expect(noEnrollment.approval).toBeNull();
+    expect(noEnrollment.withoutEvaluation).toBeNull();
+    expect(noEnrollment.evaluations).toBeNull();
+    expect(noEnrollment.gradeChange?.difference).toBe(0);
+    expect(academicIndicators({ ...student2.features, [semesterKey("2nd", "approved")]: null }).approval).toBeNull();
+    expect(academicIndicators({ ...student2.features, [semesterKey("2nd", "without evaluations")]: 25 }).withoutEvaluation).toBeNull();
+    expect(academicIndicators(student2.features).withoutEvaluation?.ratio).toBe(0);
   });
   it("mantiene escalas 0–200 en admisión y calificación previa y muestra el diccionario", async () => {
     const user = userEvent.setup();

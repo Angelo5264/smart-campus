@@ -11,10 +11,10 @@ CATEGORICAL = [
 ]
 
 
-def preprocessor(columns):
+def preprocessor(columns, *, scale_numeric=True):
     categorical = [c for c in columns if c in CATEGORICAL]
     numeric = [c for c in columns if c not in CATEGORICAL]
     return ColumnTransformer([
         ('categorical', OneHotEncoder(handle_unknown='ignore', sparse_output=False), categorical),
-        ('numeric', StandardScaler(), numeric),
+        ('numeric', StandardScaler() if scale_numeric else 'passthrough', numeric),
     ])

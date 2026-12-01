@@ -4,11 +4,15 @@ import type {
   Clusters,
   Health,
   Models,
+  ModelAvailability,
+  ModelComparison,
+  PredictionComparison,
   Prediction,
   Student,
   StudentList,
   Summary,
 } from "../types";
+import { classifierIds } from "../utils/models";
 import { featureGroups } from "../utils/features";
 const studentFeatureNames = new Set(
   featureGroups.flatMap((group) => Object.keys(group.fields)),
@@ -39,6 +43,25 @@ const oneOf =
   (...values: string[]): Check =>
   (v) =>
     typeof v === "string" && values.includes(v);
+const optional = (check: Check): Check => (v) => v === undefined || check(v);
+const nullable = (check: Check): Check => (v) => v === null || check(v);
+const binary: Check = (v) => v === 0 || v === 1;
+const nonnegative: Check = (v) => number(v) && Number(v) >= 0;
+const treeNode: Check = (v) =>
+  shape({ samples: integer })(v) &&
+  (shape({ predicted_class: binary })(v) ||
+    shape({ truncated: (value) => value === true })(v) ||
+    shape({
+      feature: string, category: optional(integer), threshold: number,
+      left: treeNode, right: treeNode,
+    })(v));
+const interpretability = shape({
+  kind: oneOf("coefficient", "importance"),
+  variables: array(shape({ feature: string, category: optional(integer), value: number })),
+  depth: optional(integer),
+  node_count: optional(integer),
+  tree: optional(treeNode),
+});
 const profile = shape({
   cluster: integer,
   count: integer,
@@ -66,6 +89,7 @@ const model = (metrics: Check) =>
     metrics,
     seed: integer,
     sklearn_version: string,
+    interpretability: optional(interpretability),
   });
 function decoder<T>(check: Check) {
   return (value: unknown): T => {
@@ -116,15 +140,26 @@ export const summary = decoder<Summary>(
     prediction_mode: string,
   }),
 );
-export const prediction = decoder<Prediction>(
-  shape({
+const predictionShape = shape({
     ...result,
     dropout_probability: unit,
+    predicted_class: optional(binary),
+    predicted_label: optional(oneOf("Graduate", "Dropout")),
     risk_level: oneOf("LOW", "MEDIUM", "HIGH"),
     probability_scope: string,
     thresholds: shape({ low: unit, high: unit, status: string }),
-  }),
-);
+});
+export const prediction = decoder<Prediction>(predictionShape);
+export const predictionComparison = decoder<PredictionComparison>((v) => {
+  if (!object(v) || !integer(v.student_id) || !Array.isArray(v.predictions)) return false;
+  const { predictions } = v;
+  return predictions.length === classifierIds.length &&
+    classifierIds.every((id) => predictions.filter((row: unknown) =>
+      predictionShape(row) && object(row) &&
+      row.model === id && row.student_id === v.student_id &&
+      binary(row.predicted_class) && oneOf("Graduate", "Dropout")(row.predicted_label),
+    ).length === 1);
+});
 export const assignment = decoder<Assignment>(
   shape({ ...result, cluster: integer, interpretation: string }),
 );
@@ -136,40 +171,44 @@ export const clusters = decoder<Clusters>(
     interpretation: string,
   }),
 );
-export const models = decoder<Models>(
-  shape({
-    random_forest: model(
-      shape({
-        accuracy: unit,
-        precision: unit,
-        recall: unit,
-        f1: unit,
-        roc_auc: unit,
-        train_rows: integer,
-        test_rows: integer,
-        excluded_enrolled: integer,
-        evaluation: string,
-        confusion_matrix: (v) =>
-          v === undefined ||
-          (Array.isArray(v) &&
-            v.length === 2 &&
-            v.every(
-              (row) =>
-                Array.isArray(row) && row.length === 2 && row.every(integer),
-            )),
-        confusion_matrix_labels: (v) =>
-          v === undefined ||
-          (Array.isArray(v) && v.length === 2 && v.every(string)),
-      }),
-    ),
-    kmeans: model(
-      shape({
-        selected_k: integer,
-        silhouette_by_k: record(number),
-        profiles: array(profile),
-        rows: integer,
-        interpretation: string,
-      }),
-    ),
-  }),
+const classifier = model(shape({
+  accuracy: unit,
+  precision: unit,
+  recall: unit,
+  f1: unit,
+  roc_auc: unit,
+  train_rows: integer,
+  test_rows: integer,
+  excluded_enrolled: integer,
+  evaluation: string,
+  confusion_matrix: optional((v) =>
+    Array.isArray(v) && v.length === 2 &&
+    v.every((row) => Array.isArray(row) && row.length === 2 && row.every(integer))),
+  confusion_matrix_labels: optional((v) => Array.isArray(v) && v.length === 2 && v.every(string)),
+  roc_curve: optional(array(shape({ fpr: unit, tpr: unit }))),
+  training_seconds: optional(nonnegative),
+  inference_seconds: optional(nonnegative),
+  inference_ms_per_row: optional(nonnegative),
+}));
+const kmeans = model(shape({
+  selected_k: integer,
+  silhouette_by_k: record(number),
+  profiles: array(profile),
+  rows: integer,
+  interpretation: string,
+}));
+const classifierFields = Object.fromEntries(
+  classifierIds.map((id) => [id, optional(nullable(classifier))]),
 );
+export const models = decoder<Models>(shape({ ...classifierFields, random_forest: classifier, kmeans }));
+export const modelAvailability = decoder<ModelAvailability>(
+  shape({ ...classifierFields, kmeans: optional(nullable(kmeans)) }),
+);
+export const modelComparison = decoder<ModelComparison>(shape({
+  models: shape(classifierFields),
+  comparable: (v) => typeof v === "boolean",
+  split: nullable(shape({
+    id: string, train_rows: integer, test_rows: integer, seed: integer, excluded_enrolled: integer,
+  })),
+  positive_class: oneOf("Dropout"),
+}));

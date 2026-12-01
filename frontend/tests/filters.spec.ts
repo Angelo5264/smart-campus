@@ -21,11 +21,11 @@ test("disponibilidad real, combinaciones y limpieza de filtros", async ({
       "No hay coincidencias en esta página para los filtros seleccionados.",
     ),
   ).toBeVisible();
-  await page.getByLabel("Semestres con información").selectOption("first_only");
-  await page.getByLabel("Evaluaciones registradas").selectOption("without");
-  await page.getByLabel("Semestre de evaluaciones").selectOption("second");
+  await page.getByRole("combobox", { name: "Semestres con información", exact: true }).selectOption("first_only");
+  await page.getByRole("combobox", { name: "Evaluaciones registradas", exact: true }).selectOption("without");
+  await page.getByRole("combobox", { name: "Semestre de evaluaciones", exact: true }).selectOption("second");
   await page.reload();
-  await expect(page.getByLabel("Semestres con información")).toHaveValue(
+  await expect(page.getByRole("combobox", { name: "Semestres con información", exact: true })).toHaveValue(
     "first_only",
   );
   await expect(

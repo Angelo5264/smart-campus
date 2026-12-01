@@ -72,7 +72,7 @@ test("ficha con datos reales, 36 variables y predicción persistida tras recarga
 test("404 de última predicción y 503 de cálculo no inventan resultados", async ({
   page,
 }) => {
-  await page.route("**/api/v1/predictions/1", (route) =>
+  await page.route(/\/api\/v1\/predictions\/1(?:\?.*)?$/, (route) =>
     route.fulfill({
       status: 404,
       contentType: "application/json",

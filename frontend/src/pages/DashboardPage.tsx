@@ -1,12 +1,16 @@
 import {
-  ArrowRight,
-  CheckCircle2,
+  Activity,
+  BookOpen,
+  Database,
+  Layers3,
   GraduationCap,
   RefreshCw,
   UserMinus,
   Users,
-  BookOpen,
 } from "lucide-react";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { getStudents } from "../api/students";
 import { Link } from "react-router-dom";
 import {
   useClusters,
@@ -19,94 +23,99 @@ import {
   Empty,
   ErrorState,
   Loading,
-  PageHeading,
 } from "../components/common/UI";
 import {
   ClusterChart,
   DistributionChart,
   MetricBars,
 } from "../components/charts/Charts";
-import { count, targetLabel } from "../utils/format";
-import type { Target } from "../types";
+import { classifierIds, modelLabel, type ClassifierId } from "../utils/models";
+import { count, percent, targetLabel } from "../utils/format";
+const outcomes = [
+  { key: "Dropout", label: "Abandonos observados", icon: UserMinus, tone: "rose", color: "#cb486f" },
+  { key: "Graduate", label: "Graduados", icon: GraduationCap, tone: "teal", color: "#148368" },
+  { key: "Enrolled", label: "Matriculados", icon: BookOpen, tone: "amber", color: "#d28b27" },
+] as const;
+
+const coverageLevels = [
+  { key: "complete", label: "Campos completos", detail: "8 de 8 campos", tone: "teal" },
+  { key: "partial", label: "Información parcial", detail: "De 1 a 7 campos", tone: "amber" },
+  { key: "none", label: "Sin información", detail: "0 de 8 campos", tone: "rose" },
+] as const;
+
 export function DashboardPage() {
+  const [activeModel, setActiveModel] = useState<ClassifierId>("random_forest");
   const summary = useSummary(),
     clusters = useClusters(),
     models = useModels(),
     health = useHealth();
+  const coverage = useQuery({
+    queryKey: ["academic-coverage"],
+    queryFn: () => getStudents(1, 1),
+    select: (data) => data.academic_summary ?? null,
+  });
+  const queries = [summary, clusters, models, health, coverage];
+  const students = summary.data?.students ?? 0;
+  const observed = summary.data?.observed_targets;
+  const availability = coverage.data;
+  const modelData = models.data;
+  const selectedModel = modelData?.[activeModel];
+  const availableModels = modelData
+    ? classifierIds.filter((name) => modelData[name]).length + Number(Boolean(modelData.kmeans))
+    : null;
+
   return (
     <>
-      <PageHeading
-        eyebrow="PANORAMA ACADÉMICO"
-        title="Una mirada a las trayectorias estudiantiles"
-        description="Explora los datos observados y los modelos de análisis en un solo lugar."
-        action={
-          <button
-            className="btn secondary"
-            disabled={[summary, clusters, models, health].some(
-              (q) => q.isFetching,
-            )}
-            onClick={() => {
-              void summary.refetch();
-              void clusters.refetch();
-              void models.refetch();
-              void health.refetch();
-            }}
-          >
-            <RefreshCw size={16} />
-            Actualizar
-          </button>
-        }
-      />
+      <section className="dashboard-hero" aria-labelledby="dashboard-title">
+        <div className="dashboard-hero-copy">
+          <p className="eyebrow"><Database size={15} /> UCI 697 · PORTUGAL</p>
+          <h1 id="dashboard-title">Una mirada a las trayectorias estudiantiles</h1>
+          <p>Consulta resultados académicos, explora la cohorte y compara modelos de abandono.</p>
+          <div className="dashboard-actions">
+            <Link className="btn hero-primary" to="/students">Explorar estudiantes</Link>
+            <button
+              className="btn hero-secondary"
+              disabled={queries.some((query) => query.isFetching)}
+              onClick={() => queries.forEach((query) => void query.refetch())}
+            >
+              <RefreshCw size={17} />
+              Actualizar
+            </button>
+          </div>
+        </div>
+        <div className="dashboard-art" aria-hidden="true"><Activity size={78} strokeWidth={1.4} /></div>
+      </section>
       {summary.isPending ? (
         <Loading />
       ) : summary.isError ? (
-        <ErrorState
-          error={summary.error}
-          retry={() => void summary.refetch()}
-        />
+        <ErrorState error={summary.error} retry={() => void summary.refetch()} />
       ) : (
         <div className="stats-grid">
-          {[
-            {
-              label: "Estudiantes importados",
-              value: summary.data.students,
-              icon: Users,
-              tone: "blue",
-              detail: "Registros anónimos · UCI 697",
-            },
-            {
-              label: "Abandonos observados",
-              value: summary.data.observed_targets.Dropout ?? 0,
-              icon: UserMinus,
-              tone: "rose",
-              detail: "Etiqueta histórica · Dropout",
-            },
-            {
-              label: "Graduados",
-              value: summary.data.observed_targets.Graduate ?? 0,
-              icon: GraduationCap,
-              tone: "teal",
-              detail: "Etiqueta histórica · Graduate",
-            },
-            {
-              label: "Matriculados",
-              value: summary.data.observed_targets.Enrolled ?? 0,
-              icon: BookOpen,
-              tone: "amber",
-              detail: "Etiqueta histórica · Enrolled",
-            },
-          ].map(({ label, value, icon: Icon, tone, detail }) => (
-            <Card key={label} className="stat-card">
-              <div>
-                <span>{label}</span>
-                <span className={`stat-icon ${tone}`}>
-                  <Icon size={20} />
-                </span>
-              </div>
-              <strong>{count(value)}</strong>
-              <p>{detail}</p>
-            </Card>
-          ))}
+          <Card className="stat-card tone-blue">
+            <div>
+              <span>Estudiantes importados</span>
+              <span className="stat-icon blue"><Users size={20} aria-hidden="true" /></span>
+            </div>
+            <strong>{count(students)}</strong>
+            <p>Registros anónimos de la cohorte</p>
+          </Card>
+          {outcomes.map(({ key, label, icon: Icon, tone }) => {
+            const value = observed?.[key] ?? 0;
+            const share = students > 0 ? value / students : null;
+            return (
+              <Card key={key} className={`stat-card tone-${tone}`}>
+                <div>
+                  <span>{label}</span>
+                  <span className={`stat-icon ${tone}`}><Icon size={20} aria-hidden="true" /></span>
+                </div>
+                <strong>{count(value)}</strong>
+                <p>{share === null ? "Cohorte vacía" : `${percent(share)} de la cohorte`}</p>
+                {share !== null && (
+                  <div className="stat-track" aria-hidden="true"><span style={{ width: percentWidth(share) }} /></div>
+                )}
+              </Card>
+            );
+          })}
         </div>
       )}
       <div className="dashboard-charts">
@@ -126,9 +135,10 @@ export function DashboardPage() {
             <Empty>No hay estudiantes importados.</Empty>
           ) : (
             <DistributionChart
-              data={(Object.keys(targetLabel) as Target[]).map((key) => ({
+              data={outcomes.map(({ key, color }) => ({
                 name: targetLabel[key],
-                value: summary.data.observed_targets[key] ?? 0,
+                value: observed?.[key] ?? 0,
+                color,
               }))}
             />
           )}
@@ -158,7 +168,15 @@ export function DashboardPage() {
           <div className="section-title">
             <h2>Desempeño experimental</h2>
           </div>
-          <p className="muted small">Random Forest · conjunto de prueba</p>
+          <div className="dashboard-model-options" role="group" aria-label="Clasificadores para consultar métricas">
+            {classifierIds.map((name) => (
+              <button key={name} type="button" className="dashboard-model-option"
+                aria-pressed={activeModel === name} onClick={() => setActiveModel(name)}>
+                {modelLabel(name)}
+              </button>
+            ))}
+          </div>
+          <p className="muted small">Métricas del conjunto de prueba</p>
           {models.isPending ? (
             <Loading />
           ) : models.isError ? (
@@ -168,73 +186,78 @@ export function DashboardPage() {
             />
           ) : (
             <>
-              <MetricBars metrics={models.data.random_forest.metrics} />
-              <Link className="text-link" to="/models">
-                Explorar los modelos <ArrowRight size={16} />
-              </Link>
+              {selectedModel ? <MetricBars metrics={selectedModel.metrics} /> : (
+                <Empty>{modelLabel(activeModel)} no está disponible.</Empty>
+              )}
+              <div className="dashboard-model-links">
+                <Link className="text-link" to="/models">Comparar métricas</Link>
+                {selectedModel && (
+                  <Link className="text-link" to={`/predictions?model=${activeModel}`}>
+                    Predecir con {modelLabel(activeModel)}
+                  </Link>
+                )}
+              </div>
             </>
           )}
         </Card>
       </div>
-      <div className="grid-bottom">
+      <div className="grid-bottom dashboard-detail">
         <Card>
           <div className="section-title">
-            <h2>Estado del entorno</h2>
-            <span className="subtle-tag">Servicios locales</span>
+            <h2>Disponibilidad académica</h2>
+            <Link className="text-link" to="/students">Ver filtros</Link>
           </div>
-          <div className="system-grid">
-            <div>
-              <span className="muted small">API REST · Flask</span>
-              <strong
-                className={health.isError ? "text-red-700" : "text-emerald-700"}
-              >
-                {health.isPending
-                  ? "Comprobando…"
-                  : health.isError
-                    ? "No disponible"
-                    : health.data.status === "UP"
-                      ? "Conectada"
-                      : "No disponible"}
-              </strong>
-            </div>
-            <div>
-              <span className="muted small">Modelos de análisis</span>
-              <strong>
-                {models.isPending
-                  ? "Comprobando…"
-                  : models.isError
-                    ? "No disponibles"
-                    : "Artefactos disponibles"}
-              </strong>
-            </div>
-            <div>
-              <span className="muted small">Origen de la información</span>
-              <strong>UCI 697 · Portugal</strong>
-            </div>
-          </div>
-          {models.data && (
-            <div className="versions">
-              <span>
-                RF <code>{models.data.random_forest.model_version}</code>
-              </span>
-              <span>
-                K-Means <code>{models.data.kmeans.model_version}</code>
-              </span>
-            </div>
+          <p className="small muted">Matrícula, aprobaciones, evaluaciones y promedio de cada semestre. Los ceros cuentan como datos disponibles.</p>
+          {coverage.isPending ? (
+            <Loading label="Consultando disponibilidad académica…" />
+          ) : coverage.isError ? (
+            <ErrorState error={coverage.error} retry={() => void coverage.refetch()} />
+          ) : !availability || !availability.total ? (
+            <Empty>No hay un resumen de disponibilidad para la cohorte.</Empty>
+          ) : (
+            <ul className="coverage-list">
+              {coverageLevels.map(({ key, label, detail, tone }) => {
+                const value = availability[key];
+                const share = value / availability.total;
+                return (
+                  <li key={key} className={`tone-${tone}`}>
+                    <div>
+                      <Link className="coverage-link" to={`/students?academic_data=${key}`}>{label}</Link>
+                      <span>{detail}</span>
+                    </div>
+                    <strong>{count(value)} <small>· {percent(share)}</small></strong>
+                    <div className="stat-track" aria-hidden="true"><span style={{ width: percentWidth(share) }} /></div>
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </Card>
-        <Card className="explore-card">
-          <CheckCircle2 size={23} />
-          <h2>Del dato a la exploración</h2>
-          <p>
-            Consulta un registro, examina sus variables y solicita una
-            predicción experimental.
-          </p>
-          <Link to="/students" className="text-link">
-            Explorar estudiantes <ArrowRight size={16} />
-          </Link>
+        <Card>
+          <div className="section-title"><h2>Actividad de análisis</h2></div>
+          {summary.isPending ? <Loading /> : summary.isError ? (
+            <Empty>No se pudo consultar la actividad.</Empty>
+          ) : (
+            <dl className="dashboard-activity">
+              <div>
+                <dt><Activity size={17} aria-hidden="true" /> Predicciones guardadas</dt>
+                <dd>{count(summary.data.predictions)}</dd>
+              </div>
+              <div>
+                <dt><Layers3 size={17} aria-hidden="true" /> Asignaciones a perfiles</dt>
+                <dd>{count(summary.data.cluster_assignments)}</dd>
+              </div>
+            </dl>
+          )}
+          <p className="small muted">Conteos de operaciones guardadas. Cada estudiante puede tener varios registros.</p>
+          <div className="dashboard-model-status">
+            <span className="muted">Artefactos de análisis</span>
+            <strong>{models.isPending ? "Comprobando…" : availableModels === null ? "Sin datos" : `${availableModels} de ${classifierIds.length + 1} disponibles`}</strong>
+          </div>
         </Card>
       </div>
     </>
   );
 }
+
+const percentWidth = (value: number) => `${Math.min(1, Math.max(0, value)) * 100}%`;

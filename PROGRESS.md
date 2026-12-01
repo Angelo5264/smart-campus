@@ -195,3 +195,71 @@ Sin pendientes funcionales de Entrega E. Se mantienen los límites científicos,
 - La pantalla `/students` incluye selectores combinables, chips activos, limpieza, URL persistente, mensaje vacío y cuatro tarjetas globales calculadas por la API. La fuente importada actual tiene 4,424 registros completos, 0 parciales y 0 sin información con este criterio.
 - Se retiró el aviso de revisión/validación de la ficha, como pidió el usuario; el semáforo, la persistencia y sus datos no cambiaron.
 - Verificación: `.venv/bin/pytest -q` **39 passed** (SQLite y PostgreSQL, casos cero/NULL/ausente/vacío/no numérico, combinaciones y tres consultas SQL fijas) y `npm run build --prefix frontend && npm test --prefix frontend -- --run` (**27 passed**).
+
+## Ampliación de clasificadores — etapa A
+
+- Se auditó el monolito Flask, los Blueprints v1, el frontend React, la importación, los filtros SQL, los artefactos y las pruebas existentes. Se mantiene el stack vigente.
+- UCI 697 ya está disponible. Random Forest usa las 36 columnas originales y excluye Enrolled; Dropout = 1, Graduate = 0. El split original puede reconstruirse con deduplicación previa, estratificación 80/20 y semilla 42. El CSV coincide con el hash del artefacto publicado.
+- `predictions` referencia a `model_runs`, cuya clave única es algoritmo y versión. Permite conservar múltiples resultados por estudiante y algoritmo sin migración.
+- La comparación utilizará un Random Forest reproducido y guardado en un directorio propio. La API seguirá usando el artefacto activo de Random Forest para inferencia. Las búsquedas usarán solo el conjunto de entrenamiento.
+
+### Etapa B — entrenamiento y evaluación
+
+- `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 .venv/bin/python -m ml.train_classifier --model all` entrenó los tres modelos nuevos y la referencia Random Forest sobre 2,904 registros de entrenamiento y 726 de prueba.
+- Validación estratificada de cinco particiones y selección por F1 en entrenamiento. Logística eligió pesos balanceados y convergió en 78 iteraciones. Árbol eligió profundidad máxima 3 y mínimo 10 por hoja (15 nodos finales). Gradient Boosting eligió 150 estimadores, tasa 0.1 y profundidad 3.
+- Se publicaron pipelines Joblib y metadatos con métricas, curvas ROC, interpretación, semilla 42 y partición `578a6c4e3dd71d6b4ab8e72bdc57e8c3d161ab140a6ae41d103c9f62810a4905`. La referencia reprodujo la matriz de confusión del Random Forest activo.
+
+### Etapa C — Flask y persistencia
+
+- Registro de identificadores y carga cacheada de artefactos. Selección de algoritmo por ID o variables, filtro e historial paginado, comparación de evaluaciones y cálculo conjunto con escritura en una sola transacción.
+- Se conservan las tablas y registros existentes mediante `model_runs`. La comparación de métricas identifica el Random Forest de referencia, mientras la comparación de un estudiante utiliza el modelo activo.
+- `.venv/bin/python -m compileall -q app ml` completó correctamente. La verificación funcional y relacional se ejecuta en la etapa E.
+
+### Etapa D — React
+
+- Se integraron la disponibilidad de cinco artefactos, las métricas de clasificación, las estadísticas independientes de K-Means, la tabla de evaluación, barras agrupadas, matrices y curvas ROC.
+- La ficha mantiene Random Forest como selección inicial. Consulta por algoritmo, persiste nuevas evaluaciones y permite comparar las cuatro salidas. El semáforo presenta el nivel de Flask. La interfaz avisa sobre las probabilidades sin calibración.
+- Se muestran importancias y coeficientes con etiquetas académicas. El árbol se presenta hasta dos decisiones de profundidad y muestra el tamaño completo del estimador.
+
+### Etapa E — documentación e inventario
+
+- `README.md` detalla arranque, entrenamiento individual/conjunto, reevaluación y contratos HTTP. `frontend/README.md` documenta el selector y la comparación. `reports/supervised_comparison.json` conserva la evaluación medida y los cinco resultados por fold del candidato seleccionado para cada algoritmo.
+- Archivos nuevos: `ml/model_registry.py`, `reports/supervised_comparison.json`, `tests/test_classifier_models.py`, `frontend/src/utils/models.ts`, `frontend/src/components/models/ModelComparison.tsx`, `frontend/src/components/models/ModelInterpretation.tsx` y `frontend/tests/models.spec.ts`.
+- Archivos modificados en Flask: `app/api/{analytics_routes,prediction_routes,student_routes}.py`, `app/schemas/__init__.py` y `app/services/{artifacts,clustering_service,prediction_service}.py`. Entrenamiento: `ml/{common,preprocess,train_classifier,train_clustering}.py`.
+- Archivos modificados en React: `frontend/src/api/{analytics,predictions,validate}.ts`, `frontend/src/components/charts/Charts.tsx`, `frontend/src/components/students/{PredictionCard,RiskIndicator}.tsx`, `frontend/src/hooks/queries.ts`, `frontend/src/pages/ModelsPage.tsx`, `frontend/src/styles.css`, `frontend/src/types/index.ts`. Pruebas existentes ajustadas: `tests/conftest.py` y `frontend/tests/{filters,profile}.spec.ts`.
+- La verificación SHA-256 confirmó que el CSV y los metadatos activos de Random Forest y K-Means conservan sus contenidos. La base de pruebas y los esquemas PostgreSQL fueron aislados. La ampliación no requiere migraciones.
+
+### Etapa E — verificación
+
+| Verificación | Resultado |
+|---|---|
+| `.venv/bin/pytest -q` con SQLite aislado | 54 aprobadas |
+| `TEST_DATABASE_URL=… .venv/bin/pytest -q` con PostgreSQL aislado | 54 aprobadas en 16.16 y 54 en 18.7 |
+| `docker compose up --build --wait` con proyecto, base y volumen de pruebas | Flask (Python 3.11), Nginx y PostgreSQL 16 saludables |
+| `docker compose exec -T api sh -c 'TEST_DATABASE_URL="$DATABASE_URL" pytest -q'` | 54 aprobadas en Compose |
+| `python scripts/smoke.py` y llamadas a la API a través de Nginx | HTTP 200/201. Importación de 4,424 filas, comparación real, filtro por algoritmo e historial comprobados |
+| `npm run build --prefix frontend` y `npm test --prefix frontend` | Compilación correcta y 27 pruebas aprobadas |
+| `python -m ml.train_classifier --model all --evaluate-only` | Reprodujo las cinco métricas de clasificación y las matrices de los cuatro pipelines guardados |
+| `python -m ml.train_classifier --publish-random-forest` con el artefacto activo presente | Rechazó la publicación como se esperaba |
+| `python -m compileall -q app ml tests run.py` y `git diff --check` | Correctos |
+
+Compose v2.39.4 se ejecutó desde `/tmp` con volúmenes de datos y artefactos montados en lectura para las pruebas. El proyecto de verificación y su volumen PostgreSQL se retiraron al finalizar. El proyecto principal no se utilizó para pruebas de escritura.
+
+Los resultados siguen siendo experimentales. Faltan validación para universidades peruanas, calibración y evaluación temporal. Los clasificadores incluyen datos del segundo semestre, por lo que su uso empieza cuando esos datos están disponibles.
+
+`PLAYWRIGHT_BROWSERS_PATH=/tmp/smartcampus-ml-browsers npm run test:e2e --prefix frontend` completó con **10 pruebas aprobadas**. Se precisaron los localizadores de los filtros y del gráfico ROC, sin cambiar los datos esperados. Una pasada simultánea a la compilación Docker alcanzó el límite de espera de la matriz. La pasada final, con la compilación terminada, completó la suite en 31.4 s.
+
+## Rediseño del frontend e indicadores académicos
+
+- La interfaz local usa superficies con relieve, degradados, botones con respuesta visual, barras animadas y una cabecera nueva en Vista general. Los efectos de movimiento respetan `prefers-reduced-motion`. Se revisaron el dashboard y la ficha a 1440 px y 390 px.
+- Vista general agrega la proporción de estudiantes por resultado observado, el porcentaje y conteo de registros según disponibilidad de los ocho campos académicos, las predicciones y asignaciones guardadas y el conteo de artefactos disponibles. Los niveles de disponibilidad enlazan a los filtros existentes.
+- La ficha individual muestra aprobación y unidades sin evaluación como porcentajes de las unidades matriculadas, evaluaciones registradas por unidad y variación del promedio del primer al segundo semestre. Cada tarjeta indica la fórmula y sus valores. Los cocientes usan ambos semestres, exigen numeradores y denominadores válidos y muestran ausencia de dato ante matrícula total cero.
+- Los cálculos son de presentación y usan `/analytics/summary`, `/students`, `/students/{id}` y `/models/metrics`. Los campos académicos, el almacenamiento y el umbral de riesgo siguen bajo los contratos existentes.
+- `npm run build --prefix frontend` compiló correctamente y `npm test --prefix frontend` completó 30 pruebas. Playwright completó las 10 pruebas con Flask y Vite en puertos alternativos y PostgreSQL aislado.
+- Se reconstruyó el contenedor web con `docker compose up --build --wait --no-deps web`. En `localhost:5173` se verificaron los cinco artefactos disponibles, el enlace al filtro de campos completos y los cálculos para la ficha #2.
+
+## Acceso a los clasificadores desde el frontend
+
+- Vista general permite elegir cualquiera de los cuatro clasificadores para ver sus métricas de prueba y abrir Predicciones con el modelo preseleccionado. El selector de Predicciones guarda el modelo en la URL y lo usa al consultar o calcular la predicción por estudiante.
+- La ficha individual y Predicciones comparten el selector. Los resultados de Predicciones presentan el nombre legible del modelo y la clase que devuelve Flask.
+- Compilación de frontend correcta, 31 pruebas de React y 10 Playwright aprobadas. Una comprobación adicional ejecutó los tres clasificadores nuevos desde Predicciones sobre PostgreSQL aislado y obtuvo HTTP 201 con el algoritmo seleccionado en cada caso.

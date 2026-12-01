@@ -11,6 +11,7 @@ import {
   CartesianGrid,
 } from "recharts";
 import { count, percent } from "../../utils/format";
+import { metricKeys, metricLabels } from "../../utils/models";
 import type { ForestMetrics, Profile } from "../../types";
 const colors = [
   "#3073d9",
@@ -23,11 +24,15 @@ const colors = [
 export function DistributionChart({
   data,
 }: {
-  data: { name: string; value: number }[];
+  data: { name: string; value: number; color?: string }[];
 }) {
   return (
     <>
-      <div className="chart">
+      <div className="chart distribution-chart">
+        <div className="donut-total" aria-hidden="true">
+          <strong>{count(data.reduce((total, item) => total + item.value, 0))}</strong>
+          <span>Registros</span>
+        </div>
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
             <Pie
@@ -41,7 +46,7 @@ export function DistributionChart({
               stroke="none"
             >
               {data.map((d, i) => (
-                <Cell key={d.name} fill={colors[i % colors.length]} />
+                <Cell key={d.name} fill={d.color ?? colors[i % colors.length]} />
               ))}
             </Pie>
             <Tooltip formatter={(value) => count(Number(value))} />
@@ -53,7 +58,7 @@ export function DistributionChart({
           <li key={d.name}>
             <span
               className="legend-dot"
-              style={{ background: colors[i % colors.length] }}
+              style={{ background: d.color ?? colors[i % colors.length] }}
             />
             {d.name}
             <strong>{count(d.value)}</strong>
@@ -111,21 +116,11 @@ export function ClusterChart({ profiles }: { profiles: Profile[] }) {
 export function MetricBars({ metrics }: { metrics: ForestMetrics }) {
   return (
     <div className="metric-bars">
-      {(["accuracy", "precision", "recall", "f1", "roc_auc"] as const).map(
+      {metricKeys.map(
         (key) => (
           <div key={key}>
             <div>
-              <span>
-                {
-                  {
-                    accuracy: "Accuracy",
-                    precision: "Precision",
-                    recall: "Recall",
-                    f1: "F1-score",
-                    roc_auc: "ROC-AUC",
-                  }[key]
-                }
-              </span>
+              <span>{metricLabels[key]}</span>
               <strong>{percent(metrics[key])}</strong>
             </div>
             <div className="track">

@@ -1,3 +1,4 @@
+import json
 from sklearn.cluster import KMeans
 from sklearn.metrics import silhouette_score
 from sklearn.pipeline import Pipeline
@@ -31,7 +32,8 @@ def main():
                          'course_counts': group.Course.value_counts().to_dict()})
     metrics = {'selected_k': best, 'silhouette_by_k': candidates, 'profiles': profiles,
                'rows': len(X), 'interpretation': 'Academic profiles, not risk levels; internal exploratory evaluation'}
-    save_artifact('kmeans', pipeline, columns, metrics, df)
+    metadata = save_artifact('kmeans', pipeline, columns, metrics, df)
+    print(json.dumps(metadata['metrics'], indent=2))
 
 if __name__ == '__main__':
     main()

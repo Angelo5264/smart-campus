@@ -76,3 +76,34 @@ export function attributeValue(key: string, value: unknown) {
   if (key === "Age at enrollment") return `${decimal(numeric)} años`;
   return decimal(numeric);
 }
+
+function countAcrossSemesters(features: AcademicFeatures, measure: string) {
+  const values = semesters.map(({ key }) => numericValue(features[semesterKey(key, measure)]));
+  if (values.some((value) => value === null || value < 0 || !Number.isSafeInteger(value))) {
+    return null;
+  }
+  return values.reduce<number>((total, value) => total + (value ?? 0), 0);
+}
+
+export function academicIndicators(features: AcademicFeatures) {
+  const enrolled = countAcrossSemesters(features, "enrolled");
+  const firstGrade = gradeValue(features[semesterKey("1st", "grade")]);
+  const secondGrade = gradeValue(features[semesterKey("2nd", "grade")]);
+
+  function perEnrolled(measure: string, subset = false) {
+    const total = countAcrossSemesters(features, measure);
+    if (enrolled === null || enrolled === 0 || total === null || (subset && total > enrolled)) {
+      return null;
+    }
+    return { total, enrolled, ratio: total / enrolled };
+  }
+
+  return {
+    approval: perEnrolled("approved", true),
+    withoutEvaluation: perEnrolled("without evaluations", true),
+    evaluations: perEnrolled("evaluations"),
+    gradeChange: firstGrade === null || secondGrade === null ? null : {
+      first: firstGrade, second: secondGrade, difference: secondGrade - firstGrade,
+    },
+  };
+}
